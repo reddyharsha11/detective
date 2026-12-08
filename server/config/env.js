@@ -16,7 +16,8 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY is required'),
   GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   CORS_ORIGIN: z.string().default('*'),
-  MIN_MATCH_THRESHOLD: z.string().default('0.60').transform((val) => parseFloat(val))
+  MIN_MATCH_THRESHOLD: z.string().default('0.60').transform((val) => parseFloat(val)),
+  GOOGLE_CLIENT_ID: z.string().optional().default('')
 });
 
 const _env = envSchema.safeParse(process.env);

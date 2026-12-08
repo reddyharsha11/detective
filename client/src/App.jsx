@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { Button, FloatingLabelInput, Modal } from './components/ui';
@@ -27,6 +27,86 @@ function AppShell() {
   const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState(
+    () => import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+  );
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const googleBtnRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest('/api/auth/config')
+      .then((data) => {
+        if (active && data?.googleClientId) {
+          setGoogleClientId(data.googleClientId);
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback to env or email login
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleGoogleCredential = async (response) => {
+    if (!response?.credential) return;
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const data = await apiRequest('/api/auth/google', {
+        method: 'POST',
+        body: { credential: response.credential }
+      });
+      persistSession(data.token, data.user);
+      setShowAuthModal(false);
+      setAuthForm({ name: '', email: '', password: '' });
+    } catch (err) {
+      setAuthError(err.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!showAuthModal || !googleClientId) return undefined;
+
+    let cancelled = false;
+    let timerId;
+
+    const initGoogleButton = () => {
+      if (cancelled || !googleBtnRef.current) return false;
+      const gsi = window.google?.accounts?.id;
+      if (!gsi) return false;
+
+      googleBtnRef.current.innerHTML = '';
+      gsi.initialize({
+        client_id: googleClientId,
+        callback: handleGoogleCredential
+      });
+      gsi.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: 'continue_with',
+        width: 340
+      });
+      return true;
+    };
+
+    if (!initGoogleButton()) {
+      timerId = setInterval(() => {
+        if (initGoogleButton()) {
+          clearInterval(timerId);
+        }
+      }, 250);
+    }
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearInterval(timerId);
+    };
+  }, [showAuthModal, googleClientId]);
 
   const persistSession = (token, userObj) => {
     try {
@@ -176,42 +256,87 @@ function AppShell() {
       <Modal
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
-        title={authMode === 'login' ? 'Sign In to Detective' : 'Create Campus Account'}
-        subtitle="Authenticate to report items or verify ownership claims"
+        title="Sign In to Detective"
+        subtitle="Sign in with your Google account to report items or claim yours"
         icon={ShieldCheck}
         maxWidth="max-w-md"
       >
-        <form onSubmit={handleAuthSubmit} className="space-y-4">
-          {authMode === 'register' && (
-            <FloatingLabelInput
-              id="auth-name"
-              label="Full Name"
-              type="text"
-              required
-              minLength={2}
-              value={authForm.name}
-              onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
-            />
+        <div className="space-y-4">
+          {googleClientId ? (
+            <div className="flex flex-col items-center gap-2 py-1">
+              <div ref={googleBtnRef} className="min-h-[44px] flex items-center justify-center" />
+            </div>
+          ) : (
+            <div className="p-3.5 rounded-2xl border-2 border-ink bg-limeacid/30 text-xs font-semibold text-primary">
+              Google Sign-In is ready once <code>GOOGLE_CLIENT_ID</code> is added to your server &amp; Vercel settings. Use email below for now.
+            </div>
           )}
 
-          <FloatingLabelInput
-            id="auth-email"
-            label="Campus Email"
-            type="email"
-            required
-            value={authForm.email}
-            onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
-          />
+          {googleClientId && (
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setShowEmailForm((v) => !v)}
+                className="text-xs font-bold text-muted underline hover:text-primary"
+              >
+                {showEmailForm ? 'Hide email & password form' : 'Or sign in with email & password'}
+              </button>
+            </div>
+          )}
 
-          <FloatingLabelInput
-            id="auth-password"
-            label="Password (min 8 characters)"
-            type="password"
-            required
-            minLength={8}
-            value={authForm.password}
-            onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
-          />
+          {(!googleClientId || showEmailForm) && (
+            <form onSubmit={handleAuthSubmit} className="space-y-4 pt-1 border-t border-subtle/20">
+              {authMode === 'register' && (
+                <FloatingLabelInput
+                  id="auth-name"
+                  label="Full Name"
+                  type="text"
+                  required
+                  minLength={2}
+                  value={authForm.name}
+                  onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                />
+              )}
+
+              <FloatingLabelInput
+                id="auth-email"
+                label="Email Address"
+                type="email"
+                required
+                value={authForm.email}
+                onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+              />
+
+              <FloatingLabelInput
+                id="auth-password"
+                label="Password (min 8 characters)"
+                type="password"
+                required
+                minLength={8}
+                value={authForm.password}
+                onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+              />
+
+              <Button type="submit" loading={authLoading} className="w-full">
+                {authMode === 'login' ? 'Sign In' : 'Create Account'}
+              </Button>
+
+              <div className="text-center pt-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setAuthMode((m) => (m === 'login' ? 'register' : 'login'));
+                    setAuthError('');
+                  }}
+                >
+                  {authMode === 'login'
+                    ? 'Need an account? Register here'
+                    : 'Already have an account? Sign in'}
+                </Button>
+              </div>
+            </form>
+          )}
 
           <div aria-live="assertive">
             {authError && (
@@ -223,26 +348,7 @@ function AppShell() {
               </p>
             )}
           </div>
-
-          <Button type="submit" loading={authLoading} className="w-full">
-            {authMode === 'login' ? 'Sign In' : 'Create Account'}
-          </Button>
-
-          <div className="text-center pt-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setAuthMode((m) => (m === 'login' ? 'register' : 'login'));
-                setAuthError('');
-              }}
-            >
-              {authMode === 'login'
-                ? 'Need an account? Register here'
-                : 'Already have an account? Sign in'}
-            </Button>
-          </div>
-        </form>
+        </div>
       </Modal>
     </div>
   );

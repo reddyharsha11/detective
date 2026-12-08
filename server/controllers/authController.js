@@ -1,11 +1,14 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { OAuth2Client } from 'google-auth-library';
 import { z } from 'zod';
 import { User } from '../models/User.js';
 import { Item } from '../models/Item.js';
 import { ClaimVerification } from '../models/ClaimVerification.js';
 import { sanitizeItemPublic } from './itemController.js';
 import { env } from '../config/env.js';
+
+const googleClient = new OAuth2Client();
 
 export const registerSchema = z.object({
   body: z.object({
@@ -21,6 +24,14 @@ export const loginSchema = z.object({
   body: z.object({
     email: z.string().trim().email('Valid email is required').toLowerCase(),
     password: z.string().min(1, 'Password is required')
+  }),
+  query: z.object({}).optional(),
+  params: z.object({}).optional()
+});
+
+export const googleAuthSchema = z.object({
+  body: z.object({
+    credential: z.string().min(10, 'Google credential is required')
   }),
   query: z.object({}).optional(),
   params: z.object({}).optional()
@@ -89,6 +100,16 @@ export const login = async (req, res, next) => {
       });
     }
 
+    if (!user.passwordHash) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'USE_GOOGLE_SIGN_IN',
+          message: 'This account uses Google Sign-In. Click Continue with Google.'
+        }
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       return res.status(401).json({
@@ -111,6 +132,92 @@ export const login = async (req, res, next) => {
           name: user.name,
           email: user.email,
           role: user.role
+        }
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+export const getAuthConfig = (req, res) => {
+  return res.status(200).json({
+    success: true,
+    data: {
+      googleClientId: env.GOOGLE_CLIENT_ID || null
+    }
+  });
+};
+
+export const googleLogin = async (req, res, next) => {
+  try {
+    if (!env.GOOGLE_CLIENT_ID) {
+      return res.status(503).json({
+        success: false,
+        error: {
+          code: 'GOOGLE_AUTH_NOT_CONFIGURED',
+          message: 'Google Sign-In is not configured on the server yet (missing GOOGLE_CLIENT_ID).'
+        }
+      });
+    }
+
+    const { credential } = req.body;
+    let payload;
+    try {
+      const ticket = await googleClient.verifyIdToken({
+        idToken: credential,
+        audience: env.GOOGLE_CLIENT_ID
+      });
+      payload = ticket.getPayload();
+    } catch {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'INVALID_GOOGLE_TOKEN',
+          message: 'Google sign-in token is invalid or expired. Please try again.'
+        }
+      });
+    }
+
+    if (!payload?.email || payload.email_verified === false) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'UNVERIFIED_GOOGLE_EMAIL',
+          message: 'Your Google account email must be verified to sign in.'
+        }
+      });
+    }
+
+    const email = payload.email.toLowerCase();
+    let user = await User.findOne({ $or: [{ googleId: payload.sub }, { email }] });
+
+    if (!user) {
+      user = await User.create({
+        name: payload.name || email.split('@')[0],
+        email,
+        googleId: payload.sub,
+        authProvider: 'google',
+        avatar: payload.picture || ''
+      });
+    } else if (!user.googleId || (!user.avatar && payload.picture)) {
+      user.googleId = user.googleId || payload.sub;
+      user.avatar = user.avatar || payload.picture || '';
+      await user.save();
+    }
+
+    const token = signUserToken(user);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        token,
+        user: {
+          id: user._id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          avatar: user.avatar || ''
         }
       }
     });
