@@ -1,0 +1,160 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Editorial Neo-Brutalist Design Tokens (Light Theme)
+ * Warm Paper #EAEAE6, Crisp White #FFFFFF, Deep Navy-Ink #171C2E, Lilac #AE8CF2, Acid Lime #C4ED68
+ */
+:root {
+  --color-bg-page: 234 234 230;          /* #EAEAE6 warm off-white paper */
+  --color-bg-surface: 255 255 255;       /* #FFFFFF crisp card surface */
+  --color-bg-elevated: 244 244 240;      /* #F4F4F0 subtle paper tint */
+  --color-ink: 23 28 46;                 /* #171C2E deep midnight navy-ink */
+  --color-shadow-ink: 23 28 46;          /* #171C2E hard neo shadow */
+  --color-border-subtle: 23 28 46;       /* #171C2E crisp 2px editorial border */
+  --color-border-control: 23 28 46;      /* #171C2E high-contrast control border */
+  --color-text-primary: 23 28 46;        /* #171C2E */
+  --color-text-muted: 71 85 105;         /* #475569 slate-600 */
+  --color-lilac: 174 140 242;            /* #AE8CF2 playful lilac */
+  --color-lilac-hover: 158 119 237;      /* #9E77ED */
+  --color-lime: 196 237 104;             /* #C4ED68 acid lime */
+  --color-lime-hover: 180 226 78;        /* #B4E24E */
+  --color-accent: 109 74 255;            /* #6D4AFF strong violet */
+  --color-accent-hover: 88 53 235;
+  --color-accent-secondary: 8 145 178;   /* #0891B2 */
+  --color-accent-soft: 237 233 254;      /* #EDE9FE */
+  --color-btn-primary: 174 140 242;
+  --color-btn-primary-hover: 158 119 237;
+  --color-success: 4 120 87;             /* #047857 */
+  --color-success-bg: 236 253 245;       /* #ECFDF5 */
+  --color-success-border: 4 120 87;
+  --color-warning: 180 83 9;             /* #B45309 */
+  --color-warning-bg: 254 243 199;       /* #FEF3C7 */
+  --color-warning-border: 180 83 9;
+  --color-danger: 185 28 28;             /* #B91C1C */
+  --color-danger-bg: 254 226 226;        /* #FEE2E2 */
+  --color-danger-border: 185 28 28;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: rgb(var(--color-bg-page));
+    color: rgb(var(--color-text-primary));
+    font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #6d4aff;
+    outline-offset: 2px;
+  }
+}
+
+/* Explicit CSS-variable utility classes for instant Vite HMR */
+@layer utilities {
+  .bg-page { background-color: rgb(var(--color-bg-page)); }
+  .bg-surface { background-color: rgb(var(--color-bg-surface)); }
+  .bg-elevated { background-color: rgb(var(--color-bg-elevated)); }
+  .bg-ink { background-color: rgb(var(--color-ink)); }
+  .bg-lilac { background-color: rgb(var(--color-lilac)); }
+  .hover\:bg-lilac-hover:hover { background-color: rgb(var(--color-lilac-hover)); }
+  .bg-limeacid { background-color: rgb(var(--color-lime)); }
+  .hover\:bg-limeacid-hover:hover { background-color: rgb(var(--color-lime-hover)); }
+  .bg-success-bg { background-color: rgb(var(--color-success-bg)); }
+  .bg-warning-bg { background-color: rgb(var(--color-warning-bg)); }
+  .bg-danger-bg { background-color: rgb(var(--color-danger-bg)); }
+  .bg-accent-soft { background-color: rgb(var(--color-accent-soft)); }
+
+  .text-primary { color: rgb(var(--color-text-primary)); }
+  .text-muted { color: rgb(var(--color-text-muted)); }
+  .text-ink { color: rgb(var(--color-ink)); }
+  .text-lilac { color: rgb(var(--color-lilac)); }
+  .text-limeacid { color: rgb(var(--color-lime)); }
+  .text-accent { color: rgb(var(--color-accent)); }
+  .text-success { color: rgb(var(--color-success)); }
+  .text-warning { color: rgb(var(--color-warning)); }
+  .text-danger { color: rgb(var(--color-danger)); }
+
+  .border-ink { border-color: rgb(var(--color-ink)); }
+  .border-subtle { border-color: rgb(var(--color-border-subtle)); }
+  .border-control { border-color: rgb(var(--color-border-control)); }
+  .border-success-border { border-color: rgb(var(--color-success-border)); }
+  .border-warning-border { border-color: rgb(var(--color-warning-border)); }
+  .border-danger-border { border-color: rgb(var(--color-danger-border)); }
+
+  .shadow-neo-sm { box-shadow: 2px 2px 0px 0px rgb(var(--color-shadow-ink)); }
+  .shadow-neo { box-shadow: 3px 3px 0px 0px rgb(var(--color-shadow-ink)); }
+  .shadow-neo-lg { box-shadow: 5px 5px 0px 0px rgb(var(--color-shadow-ink)); }
+
+  .neo-lift {
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+  .neo-lift:hover {
+    transform: translate(-1px, -1px);
+  }
+
+  .input-neo {
+    border: 2px solid rgb(var(--color-ink));
+    background-color: rgb(var(--color-bg-elevated));
+    color: rgb(var(--color-text-primary));
+  }
+  .input-neo:focus {
+    background-color: rgb(var(--color-bg-surface));
+    box-shadow: 2px 2px 0px 0px rgb(var(--color-shadow-ink));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-pulse,
+  .animate-ping,
+  .animate-bounce {
+    animation: none !important;
+  }
+
+  .neo-lift:hover {
+    transform: none !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-qr-only,
+  .print-qr-only * {
+    visibility: visible;
+  }
+  .print-qr-only {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #ffffff !important;
+    color: #171c2e !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

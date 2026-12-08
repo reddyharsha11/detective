@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log
+.git
+.gitignore
+.env
+client/node_modules
+client/dist
+server/node_modules
+server/tests
+server/.env
+coverage
