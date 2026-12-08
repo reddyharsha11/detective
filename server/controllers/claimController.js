@@ -1,44 +1,55 @@
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { Item } from '../models/Item.js';
-import { ClaimVerification } from '../models/ClaimVerification.js';
+import { env } from '../config/env.js';
 import { verificationAgent } from '../agents/verificationAgent.js';
 import { handoffAgent } from '../agents/handoffAgent.js';
-import { env } from '../config/env.js';
+import { claimService } from '../services/claimService.js';
+import { itemService } from '../services/itemService.js';
+import { sanitizeItemPublic } from '../utils/sanitize.js';
+import {
+  OBJECT_ID_REGEX,
+  VERIFICATION,
+  VALIDATION
+} from '../config/constants.js';
 
-const objectIdRegex = /^[0-9a-fA-F]{24}$/;
-const MAX_CLAIM_ATTEMPTS = 5;
-const LOCK_DURATION_MS = 15 * 60 * 1000;
+const emptyToUndefined = (val) =>
+  typeof val === 'string' && val.trim() === '' ? undefined : val;
 
+/**
+ * Schema for initiating a claim verification session.
+ */
 export const initiateClaimSchema = z.object({
   body: z.object({
-    foundItemId: z.string().regex(objectIdRegex, 'Valid foundItemId is required'),
-    lostReportText: z.string().trim().min(5, 'Lost report description is required').max(1000)
+    foundItemId: z.string().regex(OBJECT_ID_REGEX, 'Valid foundItemId is required'),
+    lostReportText: z.string().trim().min(VALIDATION.DESCRIPTION_MIN, 'Lost report description is required').max(VALIDATION.CLAIM_TEXT_MAX)
   }),
   query: z.object({}).optional(),
   params: z.object({}).optional()
 });
 
+/**
+ * Schema for submitting claim answers.
+ */
 export const submitClaimSchema = z.object({
   body: z.object({
     answers: z
       .array(
         z.object({
           questionId: z.string().min(1),
-          answerText: z.string().trim().min(1, 'Answer text cannot be empty').max(500)
+          answerText: z.string().trim().min(1, 'Answer text cannot be empty').max(VALIDATION.ANSWER_TEXT_MAX)
         })
       )
       .min(1)
   }),
   query: z.object({}).optional(),
   params: z.object({
-    claimId: z.string().regex(objectIdRegex, 'Invalid claim ID format')
+    claimId: z.string().regex(OBJECT_ID_REGEX, 'Invalid claim ID format')
   })
 });
 
-const emptyToUndefined = (val) =>
-  typeof val === 'string' && val.trim() === '' ? undefined : val;
-
+/**
+ * Schema for redeeming a handoff token or pickup code.
+ */
 export const redeemTokenSchema = z.object({
   body: z
     .object({
@@ -66,40 +77,35 @@ export const redeemTokenSchema = z.object({
   params: z.object({}).optional()
 });
 
+/**
+ * POST /api/claims/initiate - Start ownership verification for a found item.
+ * Generates questions via Agent 4, stores expected vectors server-side only.
+ * @param {Request} req - Express request with validated body
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const initiateClaim = async (req, res, next) => {
   try {
     const { foundItemId, lostReportText } = req.body;
     const claimerId = req.user.id;
 
     // Fetch found item WITH hiddenFeatures strictly server-side
-    const foundItem = await Item.findById(foundItemId).select('+visualData.hiddenFeatures');
+    const foundItem = await itemService.getFoundItemWithHidden(foundItemId);
     if (!foundItem || foundItem.type !== 'FOUND') {
       return res.status(404).json({
         success: false,
-        error: {
-          code: 'FOUND_ITEM_NOT_FOUND',
-          message: 'Found item not found'
-        }
+        error: { code: 'FOUND_ITEM_NOT_FOUND', message: 'Found item not found' }
       });
     }
 
     if (foundItem.status === 'RESOLVED') {
       return res.status(409).json({
         success: false,
-        error: {
-          code: 'ITEM_ALREADY_RESOLVED',
-          message: 'This item has already been claimed and returned'
-        }
+        error: { code: 'ITEM_ALREADY_RESOLVED', message: 'This item has already been claimed and returned' }
       });
     }
 
-    const existingLock = await ClaimVerification.findOne({
-      itemId: foundItemId,
-      claimerId,
-      status: 'LOCKED',
-      lockedUntil: { $gt: new Date() }
-    });
-
+    const existingLock = await claimService.findActiveLock(foundItemId, claimerId);
     if (existingLock) {
       return res.status(423).json({
         success: false,
@@ -115,10 +121,7 @@ export const initiateClaim = async (req, res, next) => {
     if (hiddenFeatures.length === 0) {
       return res.status(400).json({
         success: false,
-        error: {
-          code: 'NO_VERIFICATION_FEATURES',
-          message: 'Item lacks hidden verification attributes'
-        }
+        error: { code: 'NO_VERIFICATION_FEATURES', message: 'Item lacks hidden verification attributes' }
       });
     }
 
@@ -134,13 +137,11 @@ export const initiateClaim = async (req, res, next) => {
       lostReportText
     );
 
-    const claim = await ClaimVerification.create({
+    const claim = await claimService.createClaim({
       itemId: foundItem._id,
       claimerId,
       questions: generated.questions,
-      expectedVectors: generated.expectedVectors,
-      attempts: 0,
-      status: 'PENDING'
+      expectedVectors: generated.expectedVectors
     });
 
     // Return ONLY questions; expectedVectors never leave the server
@@ -150,7 +151,7 @@ export const initiateClaim = async (req, res, next) => {
         claimId: claim._id,
         itemId: claim.itemId,
         status: claim.status,
-        attemptsRemaining: MAX_CLAIM_ATTEMPTS,
+        attemptsRemaining: VERIFICATION.MAX_CLAIM_ATTEMPTS,
         questions: claim.questions
       }
     });
@@ -159,50 +160,49 @@ export const initiateClaim = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/claims/:claimId/submit - Submit answers to verification questions.
+ * Evaluates via Agent 5, issues JWT QR token on pass (>= 50%).
+ * @param {Request} req - Express request with validated body and params
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const submitClaimAnswers = async (req, res, next) => {
   try {
     const { claimId } = req.params;
     const { answers } = req.body;
 
-    const claim = await ClaimVerification.findById(claimId).select('+expectedVectors');
+    const claim = await claimService.getClaimWithExpected(claimId);
     if (!claim) {
       return res.status(404).json({
         success: false,
-        error: {
-          code: 'CLAIM_NOT_FOUND',
-          message: 'Claim verification session not found'
-        }
+        error: { code: 'CLAIM_NOT_FOUND', message: 'Claim verification session not found' }
       });
     }
 
     if (claim.claimerId.toString() !== req.user.id) {
       return res.status(403).json({
         success: false,
-        error: {
-          code: 'FORBIDDEN',
-          message: 'You are not authorized to submit answers for this claim'
-        }
+        error: { code: 'FORBIDDEN', message: 'You are not authorized to submit answers for this claim' }
       });
     }
 
-    if (claim.status === 'LOCKED' && claim.lockedUntil && claim.lockedUntil > new Date()) {
+    const lockInfo = claimService.checkClaimLock(claim);
+    if (lockInfo) {
       return res.status(423).json({
         success: false,
         error: {
           code: 'CLAIM_LOCKED',
           message: 'This claim is locked for 15 minutes due to failed attempts.',
-          details: { lockedUntil: claim.lockedUntil }
+          details: { lockedUntil: lockInfo.lockedUntil }
         }
       });
     }
 
-    if (claim.status === 'PASSED') {
+    if (claimService.isClaimPassed(claim)) {
       return res.status(409).json({
         success: false,
-        error: {
-          code: 'CLAIM_ALREADY_PASSED',
-          message: 'This claim has already passed verification'
-        }
+        error: { code: 'CLAIM_ALREADY_PASSED', message: 'This claim has already passed verification' }
       });
     }
 
@@ -212,21 +212,15 @@ export const submitClaimAnswers = async (req, res, next) => {
       claimerId: claim.claimerId.toString()
     });
 
-    claim.attempts += 1;
+    const updatedClaim = await claimService.updateClaimAfterEvaluation(claim, evaluation);
 
     if (evaluation.passed) {
-      claim.status = 'PASSED';
-      claim.tokenJti = evaluation.jti;
-      claim.handoffCode = evaluation.handoffCode;
-      claim.codeExpiresAt = evaluation.expiresAt ? new Date(evaluation.expiresAt) : null;
-      await claim.save();
-
-      await Item.findByIdAndUpdate(claim.itemId, { status: 'VERIFICATION_IN_PROGRESS' });
+      await claimService.setItemVerificationInProgress(claim.itemId);
 
       return res.status(200).json({
         success: true,
         data: {
-          claimId: claim._id,
+          claimId: updatedClaim._id,
           passed: true,
           score: evaluation.score,
           perQuestion: evaluation.perQuestion,
@@ -238,24 +232,16 @@ export const submitClaimAnswers = async (req, res, next) => {
       });
     }
 
-    if (claim.attempts >= MAX_CLAIM_ATTEMPTS) {
-      claim.status = 'LOCKED';
-      claim.lockedUntil = new Date(Date.now() + LOCK_DURATION_MS);
-    } else {
-      claim.status = 'FAILED';
-    }
-    await claim.save();
-
     return res.status(200).json({
       success: true,
       data: {
-        claimId: claim._id,
+        claimId: updatedClaim._id,
         passed: false,
         score: evaluation.score,
         perQuestion: evaluation.perQuestion,
-        status: claim.status,
-        attemptsRemaining: Math.max(0, MAX_CLAIM_ATTEMPTS - claim.attempts),
-        lockedUntil: claim.lockedUntil
+        status: updatedClaim.status,
+        attemptsRemaining: Math.max(0, VERIFICATION.MAX_CLAIM_ATTEMPTS - updatedClaim.attempts),
+        lockedUntil: updatedClaim.lockedUntil
       }
     });
   } catch (err) {
@@ -263,6 +249,13 @@ export const submitClaimAnswers = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/claims/redeem - Redeem a single-use handoff token or pickup code.
+ * Marks claim used, sets item RESOLVED. Token/code can only be used once.
+ * @param {Request} req - Express request with validated body
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const redeemHandoffToken = async (req, res, next) => {
   try {
     const { token, code } = req.body;
@@ -275,33 +268,24 @@ export const redeemHandoffToken = async (req, res, next) => {
       } catch {
         return res.status(401).json({
           success: false,
-          error: {
-            code: 'INVALID_HANDOFF_TOKEN',
-            message: 'Handoff QR token is invalid or expired'
-          }
+          error: { code: 'INVALID_HANDOFF_TOKEN', message: 'Handoff QR token is invalid or expired' }
         });
       }
 
       if (decoded.purpose !== 'CLAIM_HANDOFF' || !decoded.jti) {
         return res.status(401).json({
           success: false,
-          error: {
-            code: 'INVALID_HANDOFF_TOKEN',
-            message: 'Token is not a valid claim handoff token'
-          }
+          error: { code: 'INVALID_HANDOFF_TOKEN', message: 'Token is not a valid claim handoff token' }
         });
       }
 
-      claim = await ClaimVerification.findOne({ tokenJti: decoded.jti });
+      claim = await claimService.findClaimByJti(decoded.jti);
     } else if (code) {
-      claim = await ClaimVerification.findOne({ handoffCode: code }).sort({ createdAt: -1 });
-      if (claim && claim.codeExpiresAt && claim.codeExpiresAt < new Date()) {
+      claim = await claimService.findClaimByCode(code);
+      if (claim && claimService.isCodeExpired(claim)) {
         return res.status(401).json({
           success: false,
-          error: {
-            code: 'INVALID_HANDOFF_TOKEN',
-            message: 'This 6-character pickup code has expired'
-          }
+          error: { code: 'INVALID_HANDOFF_TOKEN', message: 'This 6-character pickup code has expired' }
         });
       }
     }
@@ -309,26 +293,19 @@ export const redeemHandoffToken = async (req, res, next) => {
     if (!claim || claim.status !== 'PASSED') {
       return res.status(404).json({
         success: false,
-        error: {
-          code: 'CLAIM_NOT_FOUND',
-          message: 'No valid passed claim matches this QR token or pickup code'
-        }
+        error: { code: 'CLAIM_NOT_FOUND', message: 'No valid passed claim matches this QR token or pickup code' }
       });
     }
 
-    if (claim.usedAt !== null) {
+    if (claimService.isClaimUsed(claim)) {
       return res.status(409).json({
         success: false,
-        error: {
-          code: 'TOKEN_ALREADY_USED',
-          message: 'This single-use handoff pass has already been redeemed'
-        }
+        error: { code: 'TOKEN_ALREADY_USED', message: 'This single-use handoff pass has already been redeemed' }
       });
     }
 
-    claim.usedAt = new Date();
-    await claim.save();
-    await Item.findByIdAndUpdate(claim.itemId, { status: 'RESOLVED' });
+    await claimService.markClaimRedeemed(claim);
+    await claimService.setItemResolved(claim.itemId);
 
     return res.status(200).json({
       success: true,
@@ -342,4 +319,13 @@ export const redeemHandoffToken = async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+};
+
+export const claimController = {
+  initiateClaimSchema,
+  submitClaimSchema,
+  redeemTokenSchema,
+  initiateClaim,
+  submitClaimAnswers,
+  redeemHandoffToken
 };

@@ -4,10 +4,12 @@ import QRCode from 'qrcode';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { generateStructuredJson, Type } from './geminiClient.js';
-
-export const PASS_THRESHOLD_PERCENT = 50;
-const HANDOFF_TTL_MS = 15 * 60 * 1000;
-const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+import {
+  VERIFICATION,
+  HANDOFF_TTL_MS,
+  CODE_ALPHABET,
+  PASS_THRESHOLD_PERCENT
+} from '../config/constants.js';
 
 export const generatePickupCode = () => {
   const bytes = crypto.randomBytes(6);

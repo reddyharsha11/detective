@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { generateStructuredJson, Type } from './geminiClient.js';
+import {
+  VERIFICATION,
+  NEUTRAL_STRUCTURAL_WORDS,
+  LEADING_YES_NO_REGEX
+} from '../config/constants.js';
 
 export const FoundVisualInputSchema = z.object({
   colors: z.array(z.string()).default([]),
@@ -18,8 +23,8 @@ export const VerificationOutputSchema = z.object({
         questionText: z.string().min(5)
       })
     )
-    .min(2)
-    .max(3),
+    .min(VERIFICATION.MIN_QUESTIONS)
+    .max(VERIFICATION.MAX_QUESTIONS),
   expectedVectors: z
     .array(
       z.object({
@@ -27,8 +32,8 @@ export const VerificationOutputSchema = z.object({
         expectedAnswerKey: z.string().min(1)
       })
     )
-    .min(2)
-    .max(3)
+    .min(VERIFICATION.MIN_QUESTIONS)
+    .max(VERIFICATION.MAX_QUESTIONS)
 });
 
 const verificationResponseSchema = {
@@ -36,8 +41,8 @@ const verificationResponseSchema = {
   properties: {
     items: {
       type: Type.ARRAY,
-      minItems: 2,
-      maxItems: 3,
+      minItems: VERIFICATION.MIN_QUESTIONS,
+      maxItems: VERIFICATION.MAX_QUESTIONS,
       items: {
         type: Type.OBJECT,
         properties: {
@@ -59,21 +64,6 @@ const verificationResponseSchema = {
   },
   required: ['items']
 };
-
-const NEUTRAL_STRUCTURAL_WORDS = new Set([
-  'back', 'front', 'side', 'sides', 'cover', 'case', 'screen', 'inside', 'outside',
-  'bottom', 'top', 'corner', 'corners', 'edge', 'edges', 'surface', 'mark', 'marks',
-  'detail', 'details', 'item', 'area', 'section', 'part', 'label', 'text', 'near',
-  'with', 'from', 'that', 'this', 'have', 'there', 'what', 'which', 'around', 'lower',
-  'upper', 'left', 'right', 'center', 'small', 'large', 'inner', 'outer', 'underside',
-  'lid', 'strap', 'zipper', 'pocket', 'headband', 'earpad', 'earpads', 'casing',
-  'serial', 'number', 'ending', 'condition', 'physical', 'custom', 'underneath',
-  'attached', 'connected', 'located', 'placed', 'printed', 'written', 'visible',
-  'present', 'wrapped', 'mounted', 'fastened', 'along', 'cable', 'cord', 'plug',
-  'charger', 'adapter', 'brick', 'connector', 'exterior', 'interior', 'body', 'base'
-]);
-
-const LEADING_YES_NO_REGEX = /^(is|are|was|were|do|does|did|has|have|had|can|could|will|would)\b/i;
 
 /**
  * Ensures generated verification questions are open-ended and never reveal hiddenFeatures.
@@ -160,16 +150,16 @@ export const generateQuestions = async (foundVisualJson, lostReportText) => {
       'You are a strict lost-and-found verification officer. Always return 2 to 3 open-ended questions that never leak hidden features.'
   });
 
-  let items = (Array.isArray(rawResult?.items) ? rawResult.items : []).slice(0, 3);
+  let items = (Array.isArray(rawResult?.items) ? rawResult.items : []).slice(0, VERIFICATION.MAX_QUESTIONS);
 
-  if (items.length < 2) {
+  if (items.length < VERIFICATION.MIN_QUESTIONS) {
     rawResult = await generateStructuredJson({
       contents: `${prompt}\n\nIMPORTANT: Your previous response had fewer than 2 questions. Return at least 2 distinct open-ended questions.`,
       responseSchema: verificationResponseSchema,
       systemInstruction:
         'You are a strict lost-and-found verification officer. You must return 2 or 3 questions.'
     });
-    items = (Array.isArray(rawResult?.items) ? rawResult.items : []).slice(0, 3);
+    items = (Array.isArray(rawResult?.items) ? rawResult.items : []).slice(0, VERIFICATION.MAX_QUESTIONS);
   }
 
   if (items.length === 1) {

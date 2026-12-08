@@ -63,4 +63,28 @@ const claimVerificationSchema = new mongoose.Schema(
 
 claimVerificationSchema.index({ itemId: 1, claimerId: 1 });
 
+/**
+ * toJSON transform: strips expectedVectors as a second defense layer.
+ */
+claimVerificationSchema.set('toJSON', {
+  transform: (doc, ret) => {
+    if (ret.expectedVectors) {
+      delete ret.expectedVectors;
+    }
+    return ret;
+  }
+});
+
+/**
+ * toObject transform: same protection for lean() queries.
+ */
+claimVerificationSchema.set('toObject', {
+  transform: (doc, ret) => {
+    if (ret.expectedVectors) {
+      delete ret.expectedVectors;
+    }
+    return ret;
+  }
+});
+
 export const ClaimVerification = mongoose.model('ClaimVerification', claimVerificationSchema);

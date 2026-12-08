@@ -1,5 +1,17 @@
 import { z } from 'zod';
-import { env } from '../config/env.js';
+import {
+  env
+} from '../config/env.js';
+import {
+  MATCH_WEIGHTS,
+  DEFAULT_MIN_MATCH_THRESHOLD,
+  KNOWN_COLORS,
+  SYNONYM_MAP,
+  STOPWORDS,
+  EARTH_RADIUS_METERS,
+  DISTANCE_DECAY_DIVISOR,
+  clamp01
+} from '../config/constants.js';
 
 const ItemForScoringSchema = z.object({
   _id: z.any().optional(),
@@ -37,37 +49,6 @@ export const MatchmakerRankedOutputSchema = z.array(
     score: MatchmakerScoreOutputSchema
   })
 );
-
-const STOPWORDS = new Set([
-  'a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'at', 'to', 'for', 'with', 'near', 'my', 'is', 'was', 'it'
-]);
-
-const KNOWN_COLORS = new Set([
-  'black', 'white', 'blue', 'red', 'green', 'silver', 'gray', 'grey', 'gold', 'pink',
-  'purple', 'yellow', 'orange', 'brown', 'navy', 'beige', 'teal', 'maroon', 'clear', 'transparent'
-]);
-
-const SYNONYM_MAP = {
-  grey: 'gray',
-  earpod: 'earbud',
-  earpods: 'earbud',
-  earbuds: 'earbud',
-  airpod: 'earbud',
-  airpods: 'earbud',
-  headphones: 'headphone',
-  smartphone: 'phone',
-  iphone: 'phone',
-  notebook: 'laptop',
-  macbook: 'laptop',
-  backpack: 'bag',
-  rucksack: 'bag',
-  flask: 'bottle',
-  hydroflask: 'bottle',
-  spectacles: 'glasses',
-  eyeglasses: 'glasses'
-};
-
-const clamp01 = (val) => Math.max(0, Math.min(1, Number(val) || 0));
 
 const normalizeToken = (raw) => {
   const lower = raw.toLowerCase();
@@ -141,7 +122,7 @@ const haversineMeters = (coordsA, coordsB) => {
   const toRad = (deg) => (deg * Math.PI) / 180;
   const [lng1, lat1] = coordsA;
   const [lng2, lat2] = coordsB;
-  const R = 6371000;
+  const R = EARTH_RADIUS_METERS;
   const dLat = toRad(lat2 - lat1);
   const dLng = toRad(lng2 - lng1);
   const a =
@@ -156,9 +137,8 @@ const haversineMeters = (coordsA, coordsB) => {
  *   (falling back to color keywords in title/description if colors array is empty).
  * - Brand similarity:
  *   - If both specify a brand: 1.0 exact, 0.5 substring, 0.0 mismatch, weighted 0.6 color + 0.4 brand.
- *   - If only one side specifies a brand (e.g., Vision could not read a tiny logo): checks if that
- *     brand appears in the other item's text/OCR; weights 0.85 color + 0.15 brandTextMatch so an
- *     unreadable logo does not erase a strong color match.
+ *   - If only one side specifies a brand: checks if that brand appears in the other item's text/OCR;
+ *     weights 0.85 color + 0.15 brandTextMatch so an unreadable logo does not erase a strong color match.
  *   - If neither specifies a brand: pure color similarity.
  */
 const computeVisualAttributeSimilarity = (lost, found) => {
@@ -274,7 +254,7 @@ const computeCategoryZoneOverlap = (lost, found) => {
       typeof found.distanceMeters === 'number'
         ? found.distanceMeters
         : haversineMeters(lost.location?.coordinates, found.location?.coordinates);
-    const distanceDecay = meters !== null ? clamp01(1 - meters / 1000) : 0;
+    const distanceDecay = meters !== null ? clamp01(1 - meters / DISTANCE_DECAY_DIVISOR) : 0;
     zoneScore = Math.max(zoneTokenSim, distanceDecay);
   }
 
@@ -300,7 +280,9 @@ export const score = async (lost, found) => {
 
   const total = Number(
     clamp01(
-      0.4 * visualAttributeSimilarity + 0.4 * textOcrMatch + 0.2 * categoryZoneOverlap
+      MATCH_WEIGHTS.VISUAL * visualAttributeSimilarity +
+      MATCH_WEIGHTS.TEXT_OCR * textOcrMatch +
+      MATCH_WEIGHTS.CATEGORY_ZONE * categoryZoneOverlap
     ).toFixed(4)
   );
 
@@ -321,8 +303,8 @@ export const score = async (lost, found) => {
  * @param {number} [minThreshold=env.MIN_MATCH_THRESHOLD]
  * @returns {Promise<Array<{ item: object, score: object }>>}
  */
-export const rank = async (lost, candidates, minThreshold = Number(env.MIN_MATCH_THRESHOLD)) => {
-  const threshold = Number.isFinite(Number(minThreshold)) ? Number(minThreshold) : 0.6;
+export const rank = async (lost, candidates, minThreshold = Number(env.MIN_MATCH_THRESHOLD) || DEFAULT_MIN_MATCH_THRESHOLD) => {
+  const threshold = Number.isFinite(Number(minThreshold)) ? Number(minThreshold) : DEFAULT_MIN_MATCH_THRESHOLD;
   const scored = await Promise.all(
     (candidates || []).map(async (candidate) => ({
       item: candidate,

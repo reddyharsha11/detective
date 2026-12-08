@@ -1,10 +1,20 @@
 import { z } from 'zod';
-import { Item } from '../models/Item.js';
-import { visionAgent, ITEM_CATEGORIES } from '../agents/visionAgent.js';
+import { env } from '../config/env.js';
+import { visionAgent } from '../agents/visionAgent.js';
 import { spatiotemporalAgent } from '../agents/spatiotemporalAgent.js';
 import { matchmakerAgent } from '../agents/matchmakerAgent.js';
-
-const objectIdRegex = /^[0-9a-fA-F]{24}$/;
+import { itemService } from '../services/itemService.js';
+import { sanitizeItemPublic } from '../utils/sanitize.js';
+import {
+  OBJECT_ID_REGEX,
+  ITEM_CATEGORIES,
+  UPLOAD,
+  PAGINATION,
+  SEARCH_RADIUS,
+  TIME_WINDOW,
+  COORDINATES,
+  VALIDATION
+} from '../config/constants.js';
 
 const numericCoord = (min, max) =>
   z.preprocess(
@@ -12,30 +22,36 @@ const numericCoord = (min, max) =>
     z.number().min(min).max(max)
   );
 
+/**
+ * Schema for creating a FOUND item (multipart/form-data with image).
+ */
 export const createFoundItemSchema = z.object({
   body: z.object({
-    title: z.string().trim().min(3, 'Title must be at least 3 characters').max(120),
-    zoneName: z.string().trim().min(2, 'Campus zone is required').max(100),
-    longitude: numericCoord(-180, 180),
-    latitude: numericCoord(-90, 90),
+    title: z.string().trim().min(VALIDATION.TITLE_MIN, 'Title must be at least 3 characters').max(VALIDATION.TITLE_MAX),
+    zoneName: z.string().trim().min(VALIDATION.ZONE_NAME_MIN, 'Campus zone is required').max(VALIDATION.ZONE_NAME_MAX),
+    longitude: numericCoord(COORDINATES.LONGITUDE_MIN, COORDINATES.LONGITUDE_MAX),
+    latitude: numericCoord(COORDINATES.LATITUDE_MIN, COORDINATES.LATITUDE_MAX),
     eventTime: z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
       message: 'Valid ISO eventTime is required'
     }),
     category: z.enum(ITEM_CATEGORIES).optional(),
-    imageAltText: z.string().trim().max(250).optional()
+    imageAltText: z.string().trim().max(VALIDATION.ALT_TEXT_MAX).optional()
   }),
   query: z.object({}).optional(),
   params: z.object({}).optional()
 });
 
+/**
+ * Schema for creating a LOST item (multipart/form-data, image optional).
+ */
 export const createLostItemSchema = z.object({
   body: z.object({
-    title: z.string().trim().min(3, 'Title must be at least 3 characters').max(120),
-    publicDescription: z.string().trim().min(5, 'Description must be at least 5 characters').max(1000),
+    title: z.string().trim().min(VALIDATION.TITLE_MIN, 'Title must be at least 3 characters').max(VALIDATION.TITLE_MAX),
+    publicDescription: z.string().trim().min(VALIDATION.DESCRIPTION_MIN, 'Description must be at least 5 characters').max(VALIDATION.DESCRIPTION_MAX),
     category: z.enum(ITEM_CATEGORIES),
-    zoneName: z.string().trim().min(2, 'Campus zone is required').max(100),
-    longitude: numericCoord(-180, 180),
-    latitude: numericCoord(-90, 90),
+    zoneName: z.string().trim().min(VALIDATION.ZONE_NAME_MIN, 'Campus zone is required').max(VALIDATION.ZONE_NAME_MAX),
+    longitude: numericCoord(COORDINATES.LONGITUDE_MIN, COORDINATES.LONGITUDE_MAX),
+    latitude: numericCoord(COORDINATES.LATITUDE_MIN, COORDINATES.LATITUDE_MAX),
     eventTime: z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
       message: 'Valid ISO eventTime is required'
     }),
@@ -47,20 +63,23 @@ export const createLostItemSchema = z.object({
         return val;
       }, z.array(z.string()).default([]))
       .optional(),
-    brand: z.string().trim().max(80).optional(),
+    brand: z.string().trim().max(VALIDATION.BRAND_MAX).optional(),
     radiusMeters: z.preprocess(
-      (val) => (val !== undefined && val !== '' ? Number(val) : 500),
-      z.number().positive().max(50000)
+      (val) => (val !== undefined && val !== '' ? Number(val) : SEARCH_RADIUS.DEFAULT),
+      z.number().positive().max(SEARCH_RADIUS.MAX)
     ),
     windowDays: z.preprocess(
-      (val) => (val !== undefined && val !== '' ? Number(val) : 7),
-      z.number().positive().max(90)
+      (val) => (val !== undefined && val !== '' ? Number(val) : TIME_WINDOW.DEFAULT),
+      z.number().positive().max(TIME_WINDOW.MAX)
     )
   }),
   query: z.object({}).optional(),
   params: z.object({}).optional()
 });
 
+/**
+ * Schema for listing items with pagination and filters.
+ */
 export const listItemsSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({
@@ -68,65 +87,63 @@ export const listItemsSchema = z.object({
     category: z.enum(ITEM_CATEGORIES).optional(),
     status: z.enum(['OPEN', 'VERIFICATION_IN_PROGRESS', 'RESOLVED']).optional(),
     zoneName: z.string().trim().optional(),
-    q: z.string().trim().max(100).optional(),
+    q: z.string().trim().max(VALIDATION.SEARCH_QUERY_MAX).optional(),
     limit: z.preprocess(
-      (val) => (val !== undefined ? Number(val) : 20),
-      z.number().int().min(1).max(100)
+      (val) => (val !== undefined ? Number(val) : PAGINATION.DEFAULT_LIMIT),
+      z.number().int().min(1).max(PAGINATION.MAX_LIMIT)
     ),
     page: z.preprocess(
       (val) => (val !== undefined ? Number(val) : 1),
-      z.number().int().min(1).max(1000)
+      z.number().int().min(1).max(PAGINATION.MAX_PAGE)
     )
   }),
   params: z.object({}).optional()
 });
 
+/**
+ * Schema for item ID parameter validation.
+ */
 export const itemIdParamSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({}).optional(),
   params: z.object({
-    id: z.string().regex(objectIdRegex, 'Invalid item ID format')
-  })
-});
-
-export const getMatchesSchema = z.object({
-  body: z.object({}).optional(),
-  query: z.object({
-    radiusMeters: z.preprocess(
-      (val) => (val !== undefined ? Number(val) : 500),
-      z.number().positive().max(50000)
-    ),
-    windowDays: z.preprocess(
-      (val) => (val !== undefined ? Number(val) : 7),
-      z.number().positive().max(90)
-    )
-  }),
-  params: z.object({
-    id: z.string().regex(objectIdRegex, 'Invalid item ID format')
+    id: z.string().regex(OBJECT_ID_REGEX, 'Invalid item ID format')
   })
 });
 
 /**
- * Strips hiddenFeatures and internal Mongoose fields before returning an item to clients.
+ * Schema for getting matches for a lost item.
  */
-export const sanitizeItemPublic = (itemDoc) => {
-  const obj = typeof itemDoc?.toObject === 'function' ? itemDoc.toObject() : { ...itemDoc };
-  if (obj.visualData) {
-    const { hiddenFeatures, ...safeVisual } = obj.visualData;
-    obj.visualData = safeVisual;
-  }
-  return obj;
-};
+export const getMatchesSchema = z.object({
+  body: z.object({}).optional(),
+  query: z.object({
+    radiusMeters: z.preprocess(
+      (val) => (val !== undefined ? Number(val) : SEARCH_RADIUS.DEFAULT),
+      z.number().positive().max(SEARCH_RADIUS.MAX)
+    ),
+    windowDays: z.preprocess(
+      (val) => (val !== undefined ? Number(val) : TIME_WINDOW.DEFAULT),
+      z.number().positive().max(TIME_WINDOW.MAX)
+    )
+  }),
+  params: z.object({
+    id: z.string().regex(OBJECT_ID_REGEX, 'Invalid item ID format')
+  })
+});
 
+/**
+ * POST /api/items/found - Report a found item with photo.
+ * Uploads image, runs Vision Agent, stores item with hiddenFeatures server-side.
+ * @param {Request} req - Express request with file and validated body
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const reportFoundItem = async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({
         success: false,
-        error: {
-          code: 'IMAGE_REQUIRED',
-          message: 'A photo of the found item is required'
-        }
+        error: { code: 'IMAGE_REQUIRED', message: 'A photo of the found item is required' }
       });
     }
 
@@ -139,8 +156,7 @@ export const reportFoundItem = async (req, res, next) => {
 
     const imageDataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
 
-    const item = await Item.create({
-      type: 'FOUND',
+    const item = await itemService.createFoundItem({
       title,
       publicDescription: extracted.publicDescription,
       category: category || extracted.category,
@@ -151,27 +167,26 @@ export const reportFoundItem = async (req, res, next) => {
         ocrText: extracted.ocrText,
         hiddenFeatures: extracted.hiddenFeatures
       },
-      location: {
-        type: 'Point',
-        coordinates: [longitude, latitude],
-        zoneName
-      },
+      longitude,
+      latitude,
+      zoneName,
       eventTime: new Date(eventTime),
-      status: 'OPEN',
-      reporter: req.user.id
+      reporterId: req.user.id
     });
 
-    return res.status(201).json({
-      success: true,
-      data: {
-        item: sanitizeItemPublic(item)
-      }
-    });
+    return res.status(201).json({ success: true, data: { item } });
   } catch (err) {
     return next(err);
   }
 };
 
+/**
+ * POST /api/items/lost - Report a lost item and get matches.
+ * Optional image, runs spatiotemporal + matchmaker agents, returns ranked candidates.
+ * @param {Request} req - Express request with optional file and validated body
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const reportLostItem = async (req, res, next) => {
   try {
     const {
@@ -188,11 +203,7 @@ export const reportLostItem = async (req, res, next) => {
       windowDays
     } = req.body;
 
-    let visualData = {
-      colors,
-      brand,
-      ocrText: []
-    };
+    let visualData = { colors, brand, ocrText: [] };
 
     if (req.file) {
       const extracted = await visionAgent.extract({
@@ -206,36 +217,29 @@ export const reportLostItem = async (req, res, next) => {
       };
     }
 
-    const lostItem = await Item.create({
-      type: 'LOST',
+    const lostItem = await itemService.createLostItem({
       title,
       publicDescription,
       category,
       visualData,
-      location: {
-        type: 'Point',
-        coordinates: [longitude, latitude],
-        zoneName
-      },
+      longitude,
+      latitude,
+      zoneName,
       eventTime: new Date(eventTime),
-      status: 'OPEN',
-      reporter: req.user.id
+      reporterId: req.user.id
     });
 
-    const candidates = await spatiotemporalAgent.findCandidates(lostItem.toObject(), {
+    const candidates = await spatiotemporalAgent.findCandidates(lostItem, {
       radiusMeters,
       windowDays
     });
-    const rankedMatches = await matchmakerAgent.rank(lostItem.toObject(), candidates);
+    const rankedMatches = await matchmakerAgent.rank(lostItem, candidates);
 
     return res.status(201).json({
       success: true,
       data: {
-        item: sanitizeItemPublic(lostItem),
-        matches: rankedMatches.map((m) => ({
-          item: sanitizeItemPublic(m.item),
-          score: m.score
-        }))
+        item: lostItem,
+        matches: rankedMatches.map((m) => ({ item: m.item, score: m.score }))
       }
     });
   } catch (err) {
@@ -243,89 +247,63 @@ export const reportLostItem = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /api/items - List items with filters and pagination.
+ * @param {Request} req - Express request with validated query
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const listItems = async (req, res, next) => {
   try {
     const { type, category, status, zoneName, q, limit, page } = req.query;
-    const filter = {};
-    if (type) filter.type = type;
-    if (category) filter.category = category;
-    if (status) filter.status = status;
-    if (zoneName) filter['location.zoneName'] = new RegExp(zoneName, 'i');
-    if (q) {
-      const safeRegex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      filter.$or = [{ title: safeRegex }, { publicDescription: safeRegex }];
-    }
-
-    const skip = (page - 1) * limit;
-    const [items, total] = await Promise.all([
-      Item.find(filter)
-        .select('-visualData.hiddenFeatures')
-        .sort({ eventTime: -1, createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Item.countDocuments(filter)
-    ]);
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        items: items.map(sanitizeItemPublic),
-        pagination: { page, limit, total }
-      }
-    });
+    const result = await itemService.listItems({ type, category, status, zoneName, q, limit, page });
+    return res.status(200).json({ success: true, data: result });
   } catch (err) {
     return next(err);
   }
 };
 
+/**
+ * GET /api/items/:id - Get a single item by ID.
+ * @param {Request} req - Express request with validated params
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const getItemById = async (req, res, next) => {
   try {
-    const item = await Item.findById(req.params.id)
-      .select('-visualData.hiddenFeatures')
-      .lean();
-
+    const item = await itemService.getItemById(req.params.id);
     if (!item) {
       return res.status(404).json({
         success: false,
-        error: {
-          code: 'ITEM_NOT_FOUND',
-          message: 'Item not found'
-        }
+        error: { code: 'ITEM_NOT_FOUND', message: 'Item not found' }
       });
     }
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        item: sanitizeItemPublic(item)
-      }
-    });
+    return res.status(200).json({ success: true, data: { item } });
   } catch (err) {
     return next(err);
   }
 };
 
+/**
+ * GET /api/items/:id/matches - Get matches for a lost item.
+ * @param {Request} req - Express request with validated params and query
+ * @param {Response} res - Express response
+ * @param {Function} next - Error handler
+ */
 export const getItemMatches = async (req, res, next) => {
   try {
     const lostItem = await Item.findById(req.params.id).lean();
     if (!lostItem) {
       return res.status(404).json({
         success: false,
-        error: {
-          code: 'ITEM_NOT_FOUND',
-          message: 'Lost item report not found'
-        }
+        error: { code: 'ITEM_NOT_FOUND', message: 'Lost item report not found' }
       });
     }
 
     if (lostItem.type !== 'LOST') {
       return res.status(400).json({
         success: false,
-        error: {
-          code: 'INVALID_ITEM_TYPE',
-          message: 'Matches can only be computed for LOST item reports'
-        }
+        error: { code: 'INVALID_ITEM_TYPE', message: 'Matches can only be computed for LOST item reports' }
       });
     }
 
@@ -338,13 +316,23 @@ export const getItemMatches = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: {
-        matches: rankedMatches.map((m) => ({
-          item: sanitizeItemPublic(m.item),
-          score: m.score
-        }))
+        matches: rankedMatches.map((m) => ({ item: m.item, score: m.score }))
       }
     });
   } catch (err) {
     return next(err);
   }
+};
+
+export const itemController = {
+  createFoundItemSchema,
+  createLostItemSchema,
+  listItemsSchema,
+  itemIdParamSchema,
+  getMatchesSchema,
+  reportFoundItem,
+  reportLostItem,
+  listItems,
+  getItemById,
+  getItemMatches
 };

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { OBJECT_ID_REGEX } from '../config/constants.js';
 
 const itemSchema = new mongoose.Schema(
   {
@@ -69,5 +70,30 @@ const itemSchema = new mongoose.Schema(
 
 itemSchema.index({ location: '2dsphere' });
 itemSchema.index({ type: 1, status: 1, eventTime: -1 });
+
+/**
+ * toJSON transform: strips hiddenFeatures as a second defense layer
+ * even if select:false is bypassed or populate is used.
+ */
+itemSchema.set('toJSON', {
+  transform: (doc, ret) => {
+    if (ret.visualData?.hiddenFeatures) {
+      delete ret.visualData.hiddenFeatures;
+    }
+    return ret;
+  }
+});
+
+/**
+ * toObject transform: same protection for lean() queries.
+ */
+itemSchema.set('toObject', {
+  transform: (doc, ret) => {
+    if (ret.visualData?.hiddenFeatures) {
+      delete ret.visualData.hiddenFeatures;
+    }
+    return ret;
+  }
+});
 
 export const Item = mongoose.model('Item', itemSchema);

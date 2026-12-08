@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { User } from '../models/User.js';
 import { Item } from '../models/Item.js';
 import { ClaimVerification } from '../models/ClaimVerification.js';
-import { sanitizeItemPublic } from './itemController.js';
+import { sanitizeItemPublic } from '../utils/sanitize.js';
 import { env } from '../config/env.js';
 
 const __filename = fileURLToPath(import.meta.url);

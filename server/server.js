@@ -21,7 +21,12 @@ const app = express();
 app.set('trust proxy', 1);
 
 // Security Middlewares
-app.use(helmet());
+app.use(
+  helmet({
+    // Google Identity Services uses a popup/postMessage flow for sign-in.
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }
+  })
+);
 
 const allowedOrigins = env.CORS_ORIGIN.split(',')
   .map((origin) => origin.trim())
