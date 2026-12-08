@@ -34,6 +34,7 @@ function AppShell() {
   const googleBtnRef = useRef(null);
 
   useEffect(() => {
+    if (googleClientId) return undefined;
     let active = true;
     apiRequest('/api/auth/config')
       .then((data) => {
@@ -47,7 +48,7 @@ function AppShell() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [showAuthModal, googleClientId]);
 
   const handleGoogleCredential = async (response) => {
     if (!response?.credential) return;

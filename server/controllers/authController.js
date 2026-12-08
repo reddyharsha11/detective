@@ -1,3 +1,6 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
@@ -8,7 +11,18 @@ import { ClaimVerification } from '../models/ClaimVerification.js';
 import { sanitizeItemPublic } from './itemController.js';
 import { env } from '../config/env.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const googleClient = new OAuth2Client();
+
+const resolveGoogleClientId = () => {
+  if (env.GOOGLE_CLIENT_ID) return env.GOOGLE_CLIENT_ID;
+  if (process.env.GOOGLE_CLIENT_ID) return process.env.GOOGLE_CLIENT_ID;
+  if (env.NODE_ENV !== 'test') {
+    dotenv.config({ path: path.resolve(__dirname, '../.env'), override: false });
+  }
+  return process.env.GOOGLE_CLIENT_ID || '';
+};
 
 export const registerSchema = z.object({
   body: z.object({
@@ -142,10 +156,11 @@ export const login = async (req, res, next) => {
 
 export const getAuthConfig = async (req, res, next) => {
   try {
+    const googleClientId = resolveGoogleClientId();
     return res.status(200).json({
       success: true,
       data: {
-        googleClientId: env.GOOGLE_CLIENT_ID || null
+        googleClientId: googleClientId || null
       }
     });
   } catch (err) {
@@ -155,7 +170,8 @@ export const getAuthConfig = async (req, res, next) => {
 
 export const googleLogin = async (req, res, next) => {
   try {
-    if (!env.GOOGLE_CLIENT_ID) {
+    const googleClientId = resolveGoogleClientId();
+    if (!googleClientId) {
       return res.status(503).json({
         success: false,
         error: {
@@ -170,7 +186,7 @@ export const googleLogin = async (req, res, next) => {
     try {
       const ticket = await googleClient.verifyIdToken({
         idToken: credential,
-        audience: env.GOOGLE_CLIENT_ID
+        audience: googleClientId
       });
       payload = ticket.getPayload();
     } catch {
