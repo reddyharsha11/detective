@@ -41,7 +41,7 @@ export const Select = forwardRef(function Select(
           required={required}
           aria-invalid={Boolean(error) || undefined}
           aria-describedby={describedBy}
-          className={`input-neo w-full min-h-[46px] appearance-none rounded-2xl border-2 bg-elevated px-3.5 py-2.5 pr-10 text-sm font-semibold text-primary transition-colors duration-theme focus:bg-surface focus:outline-none ${
+          className={`input-neo w-full min-h-[46px] appearance-none rounded-2xl border-2 bg-elevated px-3.5 py-2.5 pr-10 text-sm font-semibold text-primary transition-colors duration-theme focus:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${
             error ? 'border-danger-border' : 'border-ink'
           }`}
           {...props}

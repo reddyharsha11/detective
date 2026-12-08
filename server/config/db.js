@@ -1,6 +1,7 @@
 import dns from 'dns';
 import mongoose from 'mongoose';
 import { env } from './env.js';
+import { logger } from '../utils/logger.js';
 
 let cachedPromise = null;
 
@@ -26,11 +27,14 @@ export const connectDB = async () => {
 
     const conn = await cachedPromise;
     if (env.NODE_ENV !== 'test') {
-      console.log(`MongoDB Connected: ${conn.connection.host} (db: ${conn.connection.name})`);
+      logger.info('MongoDB connected', {
+        host: conn.connection.host,
+        database: conn.connection.name
+      });
     }
     return conn;
   } catch (error) {
-    console.error(`Error connecting to MongoDB: ${error.message}`);
+    logger.error('Failed to connect to MongoDB', { error: error.message });
     if (!process.env.VERCEL) {
       process.exit(1);
     }

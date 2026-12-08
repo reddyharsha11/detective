@@ -140,13 +140,17 @@ export const login = async (req, res, next) => {
   }
 };
 
-export const getAuthConfig = (req, res) => {
-  return res.status(200).json({
-    success: true,
-    data: {
-      googleClientId: env.GOOGLE_CLIENT_ID || null
-    }
-  });
+export const getAuthConfig = async (req, res, next) => {
+  try {
+    return res.status(200).json({
+      success: true,
+      data: {
+        googleClientId: env.GOOGLE_CLIENT_ID || null
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
 };
 
 export const googleLogin = async (req, res, next) => {
@@ -226,18 +230,22 @@ export const googleLogin = async (req, res, next) => {
   }
 };
 
-export const getMe = async (req, res) => {
-  return res.status(200).json({
-    success: true,
-    data: {
-      user: {
-        id: req.user.id,
-        name: req.user.name,
-        email: req.user.email,
-        role: req.user.role
+export const getMe = async (req, res, next) => {
+  try {
+    return res.status(200).json({
+      success: true,
+      data: {
+        user: {
+          id: req.user.id,
+          name: req.user.name,
+          email: req.user.email,
+          role: req.user.role
+        }
       }
-    }
-  });
+    });
+  } catch (err) {
+    return next(err);
+  }
 };
 
 export const getMyActivity = async (req, res, next) => {

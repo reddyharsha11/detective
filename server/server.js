@@ -8,6 +8,8 @@ import rateLimit from 'express-rate-limit';
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { emptyRequestSchema, validateRequest } from './middleware/zodValidation.js';
+import { logger } from './utils/logger.js';
 import authRoutes from './routes/authRoutes.js';
 import itemRoutes from './routes/itemRoutes.js';
 import claimRoutes from './routes/claimRoutes.js';
@@ -58,7 +60,7 @@ app.use(globalLimiter);
 app.use(express.json({ limit: '10mb' }));
 
 // Health Endpoint
-app.get('/health', (req, res) => {
+app.get('/health', validateRequest(emptyRequestSchema), (req, res) => {
   res.status(200).json({ success: true, message: 'Server healthy' });
 });
 
@@ -115,7 +117,7 @@ app.use(errorHandler);
 if (env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   connectDB().then(() => {
     app.listen(env.PORT, () => {
-      console.log(`Server running in ${env.NODE_ENV} mode on port ${env.PORT}`);
+      logger.info('Server listening', { mode: env.NODE_ENV, port: env.PORT });
     });
   });
 }

@@ -47,7 +47,7 @@ export const FloatingLabelInput = forwardRef(function FloatingLabelInput(
         required={required}
         aria-invalid={Boolean(error) || undefined}
         aria-describedby={describedBy}
-        className={`input-neo block w-full rounded-2xl border-2 bg-elevated px-3.5 py-2.5 text-sm font-medium text-primary placeholder:text-muted transition-colors duration-theme focus:bg-surface focus:outline-none ${
+        className={`input-neo block w-full rounded-2xl border-2 bg-elevated px-3.5 py-2.5 text-sm font-medium text-primary placeholder:text-muted transition-colors duration-theme focus:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${
           isTextarea ? 'min-h-[96px]' : 'min-h-[46px]'
         } ${error ? 'border-danger-border' : 'border-ink'}`}
         {...props}

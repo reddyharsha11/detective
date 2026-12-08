@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { env } from '../config/env.js';
+import { logger } from '../utils/logger.js';
 
 let cachedClient = null;
 
@@ -109,7 +110,7 @@ export const generateStructuredJson = async ({
   }
 
   if (env.NODE_ENV !== 'test') {
-    console.error('[GeminiClient] Upstream AI models failed:', lastError?.message || lastError);
+    logger.error('Upstream AI models failed', { error: lastError?.message || String(lastError) });
   }
 
   const sanitized = new Error(

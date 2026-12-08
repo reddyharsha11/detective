@@ -1,5 +1,6 @@
 import multer from 'multer';
 import { env } from '../config/env.js';
+import { logger } from '../utils/logger.js';
 
 const looksLikeRawUpstreamJson = (msg) =>
   typeof msg === 'string' &&
@@ -36,7 +37,10 @@ export const errorHandler = (err, req, res, next) => {
     (looksLikeRawUpstreamJson(err.message) ? 503 : res.statusCode !== 200 ? res.statusCode : 500);
 
   if (env.NODE_ENV !== 'test' && statusCode >= 500) {
-    console.error('[ServerError]', err.code || statusCode, err.message);
+    logger.error('Unhandled server error', {
+      code: err.code || statusCode,
+      error: err.message
+    });
   }
 
   let safeMessage = err.message || 'An unexpected error occurred';

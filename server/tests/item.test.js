@@ -98,6 +98,16 @@ describe('API Endpoints Integration Tests (Supertest)', () => {
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
+
+    it('returns 200 on GET /health and validates POST /api/auth/google payload', async () => {
+      const healthRes = await request(app).get('/health');
+      expect(healthRes.status).toBe(200);
+      expect(healthRes.body.success).toBe(true);
+
+      const googleValidationRes = await request(app).post('/api/auth/google').send({});
+      expect(googleValidationRes.status).toBe(400);
+      expect(googleValidationRes.body.error.code).toBe('VALIDATION_ERROR');
+    });
   });
 
   describe('Found & Lost Item Flows + Hidden Field Protection', () => {

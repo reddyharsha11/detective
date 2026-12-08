@@ -1,3 +1,11 @@
+import { z } from 'zod';
+
+export const emptyRequestSchema = z.object({
+  body: z.object({}).optional(),
+  query: z.object({}).optional(),
+  params: z.object({}).optional()
+});
+
 export const validateRequest = (schema) => async (req, res, next) => {
   try {
     const parsed = await schema.parseAsync({

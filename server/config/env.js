@@ -3,6 +3,8 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
+import { logger } from '../utils/logger.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -23,7 +25,7 @@ const envSchema = z.object({
 const _env = envSchema.safeParse(process.env);
 
 if (!_env.success) {
-  console.error('❌ Invalid environment variables:', JSON.stringify(_env.error.format(), null, 2));
+  logger.error('Invalid environment variables', { errors: _env.error.format() });
   process.exit(1);
 }
 
